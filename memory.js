@@ -210,7 +210,16 @@ export class Memory {
      'not-user-input':'当前范围内只有不允许作为长期记忆来源的事件或消息。',
      'no-usable-text':'当前范围内没有符合条件的非空用户文本消息。'
     };
-    const result={id,state:'completed',empty:true,emptyReason:reason,sourceDiagnostics:diagnostics,artifacts:[],message:'没有符合范围的新会话材料：'+explanations[reason]};this.finish(id,result);return result;
+    // Keep one managed daily file per day even when there is nothing to
+    // summarize, so weekly archival never has to treat a quiet day as a
+    // missing report.
+    const artifacts=[];
+    if(!draftOnly&&kind==='daily'){
+     const placeholder='## '+day+'\n\n（当天没有符合条件的记忆材料：'+explanations[reason]+'）';
+     const artifact=this.artifact(cwd,'memory/'+day+'.md','daily-'+day,placeholder,1048576,id);
+     if(artifact)artifacts.push(artifact);
+    }
+    const result={id,state:'completed',empty:true,emptyReason:reason,sourceDiagnostics:diagnostics,artifacts,message:'没有符合范围的新会话材料：'+explanations[reason]};this.finish(id,result);return result;
    }
    const inputKey=digest(JSON.stringify([scope,kind,day,sourceSessionId??null,draftOnly,sources.map(source=>[source.sessionId,source.seq,digest(source.text)]).sort(),digest(readBounded(safePath(cwd,'MEMORY.md'),65536)??'')]));
    const previous=this.db.prepare("SELECT result FROM runs WHERE scope=? AND kind=? AND state='completed' ORDER BY started DESC LIMIT 30").all(scope,kind).map(row=>JSON.parse(row.result??'{}')).find(result=>result.inputKey===inputKey);
@@ -218,7 +227,10 @@ export class Memory {
    const generated=await this.completion(cwd,kind,sources,combined,agent);combined.throwIfAborted();let staged=0,rejected=0;
    for(const fact of generated.facts){try{const result=this.stage(cwd,fact,generated.sources);if(result.id)staged++;else rejected++;}catch{rejected++;}}
    const artifacts=[];
-   if(!draftOnly&&kind==='daily'&&generated.daily?.trim()){const artifact=this.artifact(cwd,'memory/'+day+'.md','daily-'+day,'## '+day+'\n\n'+redact(generated.daily),1048576,id);if(artifact)artifacts.push(artifact);}
+   if(!draftOnly&&kind==='daily'){
+    const dailyBody=generated.daily?.trim()?'## '+day+'\n\n'+redact(generated.daily):'## '+day+'\n\n（当天没有产生可归档的实质内容。）';
+    const artifact=this.artifact(cwd,'memory/'+day+'.md','daily-'+day,dailyBody,1048576,id);if(artifact)artifacts.push(artifact);
+   }
    if(!draftOnly&&kind==='weekly'){const artifact=this.artifact(cwd,'memory/reviews/'+day+'.md','weekly-'+day,redact(generated.weekly??''),1048576,id);if(artifact)artifacts.push(artifact);}
    if(!draftOnly&&kind==='dream'){const artifact=this.artifact(cwd,'DREAMS.md','dream-'+day,generated.dream?.trim()?'## '+day+' · 梦境整理\n\n'+redact(generated.dream):'',1048576,id);if(artifact)artifacts.push(artifact);}
    let taskResults={accepted:0,skipped:0,linked:0};

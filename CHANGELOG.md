@@ -1,3 +1,7 @@
+## 0.2.40
+
+- Daily reports now always produce one managed file per day: when no eligible session material exists, or the model returns an empty daily summary, a placeholder report with the `dsh-memory:daily-<day>` markers is committed. Weekly archival therefore no longer fails on quiet days with "有消息但补齐日记未产生有效内容".
+
 ## 0.2.35
 
 - Keep `DREAMS.md` bounded: managed Dream blocks older than `dreamRetentionDays` (default 30 days, 0 keeps everything) move to `memory/history/dreams/<YYYY-MM>.md` right after the day's block is committed. The archive is written before the block is removed, so a crash can duplicate a block but never lose it, and text outside the managed markers is never touched.
