@@ -1,3 +1,7 @@
+## 0.2.42
+
+- Remove the plugin-fixed 16384-token output ceiling. `maxOutputTokens` remains only the initial budget; on single-source truncation the allowance can keep doubling up to the adapter-declared per-request output cap (when present) and the model's remaining context window. Refresh settings help text and adaptive-budget tests.
+
 ## 0.2.40
 
 - Daily reports now always produce one managed file per day: when no eligible session material exists, or the model returns an empty daily summary, a placeholder report with the `dsh-memory:daily-<day>` markers is committed. Weekly archival therefore no longer fails on quiet days with "有消息但补齐日记未产生有效内容".

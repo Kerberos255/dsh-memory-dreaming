@@ -13,7 +13,7 @@ function setup(){
  const ctx={
   tokenMeter:{estimateMessage(msg){return Math.max(1,Math.ceil(JSON.stringify(msg).length/4));}},
   llm:{
-   async resolveModelInfo(){return {context:{contextWindow:20000}};},
+   async resolveModelInfo(){return {context:{contextWindow:20000},defaultMaxTokens:16384};},
    async *stream(req){
     const inputs=JSON.parse(req.messages.at(-1).content[0].text).sources;
     calls.push({sourceIds:inputs.map(x=>x.sessionId),seqs:inputs.map(x=>x.seq),maxTokens:req.maxTokens});
@@ -24,7 +24,7 @@ function setup(){
    }
   }
  };
- const cfg={...schema.defaults,modelProvider:'provider',model:'summarizer',maxSessions:2,maxInputTokens:12000};
+ const cfg={...schema.defaults,modelProvider:'provider',model:'summarizer',maxOutputTokens:4096,maxSessions:2,maxInputTokens:12000};
  return{cwd,ctx,cfg,calls,close(){fs.rmSync(cwd,{recursive:true,force:true});}};
 }
 test('workplace sessions across presets and descendants can share memory without sibling leakage',()=>{
@@ -162,6 +162,21 @@ test('adaptive budget retries one source 4096 → 8192 → 16384 and publishes o
   const r=await completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'决定'}],redact:x=>x});
   assert.deepEqual(caps,[4096,8192,16384]);
   assert.equal(r.batchCount,3);assert.equal(r.sourceCount,1);assert.equal(r.daily,'最终完整报告');
+ }finally{h.close();}
+});
+
+test('adaptive output can grow past 16384 when the model and context allow it',async()=>{
+ const h=setup(),caps=[];
+ try{
+  h.ctx.llm.resolveModelInfo=async()=>({context:{contextWindow:131072},defaultMaxTokens:65536});
+  h.ctx.llm.stream=async function*(req){
+   caps.push(req.maxTokens);
+   if(req.maxTokens<32768){yield{type:'finish',reason:{kind:'max-tokens'}};return;}
+   yield{type:'text-delta',index:0,text:JSON.stringify({facts:[],daily:'完整长报告',dream:'',weekly:''})};
+   yield{type:'finish',reason:{kind:'stop'}};
+  };
+  const r=await completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'长来源'}],redact:x=>x});
+  assert.deepEqual(caps,[4096,8192,16384,32768]);assert.equal(r.daily,'完整长报告');
  }finally{h.close();}
 });
 

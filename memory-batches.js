@@ -6,10 +6,10 @@ import { memoryPrompt } from './memory-prompts.js';
 
 const textBlock=text=>({role:'user',content:[{type:'text',text}]});
 const clean=raw=>raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/g,'');
-const MAX_ADAPTIVE_OUTPUT_TOKENS=16384;
 // maxOutputTokens is the initial budget, not a requested generation length.
+// No plugin-fixed output cap: retries can grow up to the adapter's declared
+// per-request output cap (when provided) and the remaining model context window.
 export const outputCeiling=(info,contextTokens)=>Math.min(
- MAX_ADAPTIVE_OUTPUT_TOKENS,
  Number.isSafeInteger(info.defaultMaxTokens)?info.defaultMaxTokens:Infinity,
  info.context.contextWindow-contextTokens-2048
 );
