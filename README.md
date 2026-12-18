@@ -19,7 +19,7 @@
 
 词语检索默认可用；可选由其他插件注册 `EmbeddingProvider` 或 `VectorStore`，默认向量存储为同库 SQLite。Embedding 下拉框优先复用 DSH `llm-pi-ai` 已配置的 OpenAI-compatible 向量模型（包括 SiliconFlow `BAAI/bge-m3`），从官方凭证服务获取现有 API Key，不再单独录入密钥；也列出其他插件自行注册的向量提供方。仅识别为 Embedding 的模型会进入向量目录；没有可用模型时保留词语检索选项。未注册提供方、异常和超时会回退到词语检索；更换提供方版本或模型后可重建。遗忘在同一事务中删除本地向量；外部存储清理进入持久队列，提供方重新注册或点击“重试向量清理”后继续，失败期间事实已被排除。索引途中遗忘会阻止迟到写入重新加入事实。提供方接口通过服务的 `registerEmbeddingProvider(name,{version,models:[{id,name}],embed({texts,model,signal})})` 和 `registerVectorStore(name,{get,upsert,list,remove,prune})` 注册，返回注销函数；模型目录也可使用异步 `listModels(signal)`，模型项为 ID 字符串或 `{id,name}`。异步实现应响应 `signal` 并支持重复删除，向量不作为事实真源。
 
-首次安装或升级代码需要完整退出、重新打开客户端。兼容官方桌面 `0.2.0-rc.2`、开发 SDK `0.2.1-alpha.1`。本插件独立实现，参考 OpenClaw 的差量整理、来源核验、去重与候选晋升思想，未复制其私有运行状态。
+首次安装或升级代码需要完整退出、重新打开客户端。兼容官方桌面 `0.3.0-rc.4` 及更新的兼容版本（见 `package.json`）。本插件独立实现，参考 OpenClaw 的差量整理、来源核验、去重与候选晋升思想，未复制其私有运行状态。
 
 ## 跨会话可信记忆自动召回
 
