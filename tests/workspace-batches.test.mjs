@@ -24,7 +24,7 @@ function setup(){
    }
   }
  };
- const cfg={...schema.defaults,modelProvider:'provider',model:'summarizer',maxOutputTokens:4096,maxSessions:2,maxInputTokens:12000};
+ const cfg={...schema.defaults,modelProvider:'provider',model:'summarizer',maxSessions:2,maxInputTokens:12000};
  return{cwd,ctx,cfg,calls,close(){fs.rmSync(cwd,{recursive:true,force:true});}};
 }
 test('workplace sessions across presets and descendants can share memory without sibling leakage',()=>{
@@ -75,7 +75,7 @@ test('single-item truncation produces actionable error rather than a generic mes
  try{
   h.ctx.llm.stream=async function*(){yield{type:'finish',reason:{kind:'max-tokens'}};};
   const sources=[{sessionId:'session-a',seq:5,time:5,text:'text'}];
-  await assert.rejects(completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources,redact:x=>x}),/4096 → 8192 → 16384 tokens/);
+  await assert.rejects(completeWorkspaceMemory({ctx:h.ctx,config:{...h.cfg,maxOutputTokens:4096},cwd:h.cwd,kind:'daily',sources,redact:x=>x}),/4096 → 8192 → 16384 tokens/);
  }finally{h.close();}
 });
 test('source range scans all matching sessions, not a fixed 30/60-message cap',async()=>{
@@ -150,6 +150,21 @@ test('Dream scheduled Agent calls use actual session identity',async()=>{
  }finally{h.close();}
 });
 
+test('default output budget is unlimited: first request uses the full model and context allowance',async()=>{
+ const h=setup(),caps=[];
+ try{
+  assert.equal(h.cfg.maxOutputTokens,0);
+  h.ctx.llm.resolveModelInfo=async()=>({context:{contextWindow:131072},defaultMaxTokens:65536});
+  h.ctx.llm.stream=async function*(req){
+   caps.push(req.maxTokens);
+   yield{type:'text-delta',index:0,text:JSON.stringify({facts:[],daily:'默认不限制',dream:'',weekly:''})};
+   yield{type:'finish',reason:{kind:'stop'}};
+  };
+  const r=await completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'长来源'}],redact:x=>x});
+  assert.deepEqual(caps,[65536]);assert.equal(r.daily,'默认不限制');
+ }finally{h.close();}
+});
+
 test('adaptive budget retries one source 4096 → 8192 → 16384 and publishes only the final JSON',async()=>{
  const h=setup(),caps=[];
  try{
@@ -159,7 +174,7 @@ test('adaptive budget retries one source 4096 → 8192 → 16384 and publishes o
    yield{type:'text-delta',index:0,text:JSON.stringify({facts:[],daily:'最终完整报告',dream:'',weekly:''})};
    yield{type:'finish',reason:{kind:'stop'}};
   };
-  const r=await completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'决定'}],redact:x=>x});
+  const r=await completeWorkspaceMemory({ctx:h.ctx,config:{...h.cfg,maxOutputTokens:4096},cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'决定'}],redact:x=>x});
   assert.deepEqual(caps,[4096,8192,16384]);
   assert.equal(r.batchCount,3);assert.equal(r.sourceCount,1);assert.equal(r.daily,'最终完整报告');
  }finally{h.close();}
@@ -175,7 +190,7 @@ test('adaptive output can grow past 16384 when the model and context allow it',a
    yield{type:'text-delta',index:0,text:JSON.stringify({facts:[],daily:'完整长报告',dream:'',weekly:''})};
    yield{type:'finish',reason:{kind:'stop'}};
   };
-  const r=await completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'长来源'}],redact:x=>x});
+  const r=await completeWorkspaceMemory({ctx:h.ctx,config:{...h.cfg,maxOutputTokens:4096},cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'长来源'}],redact:x=>x});
   assert.deepEqual(caps,[4096,8192,16384,32768]);assert.equal(r.daily,'完整长报告');
  }finally{h.close();}
 });
@@ -225,7 +240,7 @@ test('context window limits adaptive output for the exact input payload',async()
    yield{type:'text-delta',index:0,text:JSON.stringify({facts:[],daily:'ok',dream:'',weekly:''})};
    yield{type:'finish',reason:{kind:'stop'}};
   };
-  await completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'short'}],redact:x=>x});
+  await completeWorkspaceMemory({ctx:h.ctx,config:{...h.cfg,maxOutputTokens:4096},cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'short'}],redact:x=>x});
   assert.equal(caps.length,2);
   assert(caps[1]>caps[0]&&caps[1]<8192);
  }finally{h.close();}
@@ -251,7 +266,7 @@ test('adaptive requests stop on abort rather than issuing the next larger call',
  const h=setup(),controller=new AbortController(),caps=[];
  try{
   h.ctx.llm.stream=async function*(req){caps.push(req.maxTokens);controller.abort();yield{type:'finish',reason:{kind:'max-tokens'}};};
-  await assert.rejects(completeWorkspaceMemory({ctx:h.ctx,config:h.cfg,cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'ok'}],signal:controller.signal,redact:x=>x}));
+  await assert.rejects(completeWorkspaceMemory({ctx:h.ctx,config:{...h.cfg,maxOutputTokens:4096},cwd:h.cwd,kind:'daily',sources:[{sessionId:'s',seq:1,time:1,text:'ok'}],signal:controller.signal,redact:x=>x}));
   assert.deepEqual(caps,[4096]);
  }finally{h.close();}
 });

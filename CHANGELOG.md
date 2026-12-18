@@ -1,3 +1,7 @@
+## 0.2.43
+
+- Make the output token budget unlimited by default: `maxOutputTokens` defaults to `0`, so the first request starts at the full allowance declared by the model adapter and remaining context window with no initial budget. A configured 256-65536 value still acts as the initial budget and grows adaptively on truncation. Update settings help, docs, config example, and tests.
+
 ## 0.2.42
 
 - Remove the plugin-fixed 16384-token output ceiling. `maxOutputTokens` remains only the initial budget; on single-source truncation the allowance can keep doubling up to the adapter-declared per-request output cap (when present) and the model's remaining context window. Refresh settings help text and adaptive-budget tests.

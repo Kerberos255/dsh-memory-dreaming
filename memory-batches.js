@@ -6,9 +6,10 @@ import { memoryPrompt } from './memory-prompts.js';
 
 const textBlock=text=>({role:'user',content:[{type:'text',text}]});
 const clean=raw=>raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/g,'');
-// maxOutputTokens is the initial budget, not a requested generation length.
-// No plugin-fixed output cap: retries can grow up to the adapter's declared
-// per-request output cap (when provided) and the remaining model context window.
+// maxOutputTokens === 0 (the default) means no initial budget: start at the full
+// ceiling allowed by the adapter's declared per-request output cap (when provided)
+// and the remaining model context window. A positive configured value is only the
+// initial allowance, not a requested generation length or a plugin-fixed cap.
 export const outputCeiling=(info,contextTokens)=>Math.min(
  Number.isSafeInteger(info.defaultMaxTokens)?info.defaultMaxTokens:Infinity,
  info.context.contextWindow-contextTokens-2048
@@ -57,7 +58,8 @@ export async function completeWorkspaceMemory({ctx,config,cwd,kind,sources,signa
   const message=textBlock(JSON.stringify({kind,memory:current,priorDream:consolidationOnly?priorDream:'',knownTasks:trackTasks?knownTasks:[],sources:part}));
   const ceiling=outputCeiling(info,ctx.tokenMeter.estimateMessage(system)+ctx.tokenMeter.estimateMessage(message));
   if(ceiling<256)throw new Error('记忆来源与输出空间超过模型上下文预算；请降低 maxInputTokens 或拆分来源');
-  const maxTokens=Math.min(requestedTokens??config.maxOutputTokens,ceiling);
+  const initialTokens=config.maxOutputTokens>0?config.maxOutputTokens:ceiling;
+  const maxTokens=Math.min(requestedTokens??initialTokens,ceiling);
   attempted=[...attempted,maxTokens];
   const key=consolidationOnly?digest(JSON.stringify(['dream-daily-v1',selected,system,message,maxTokens])):null;
   const stored=key?batchCache?.get(key):null;
