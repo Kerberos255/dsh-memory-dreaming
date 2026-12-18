@@ -41,7 +41,7 @@ export default class MemoryDreaming extends PluginConfig {
   },{global:true});
   // Agent-scoped memory: owner DMs and proven groups share the workspace; other DMs stay excluded.
   ctx.on('agent/created',({agent})=>{attachAutoRecall(agent,this,ctx);restrictMaintenanceTools(agent);},{global:true});
-  ctx.on('agent/inbox/claimed',({agent,message,turn})=>{const preset=ctx.get('sessionProjections')?.stateOf(agent.session,'agentPreset')??agent.session.header.agentPreset;this.workflows.claim(this.workflows.identity(agent.session.header,preset),message,turn);},{global:true});
+  ctx.on('agent/inbox/claimed',({agent,message,turn})=>{const preset=ctx.get('agentPresets')?.presetForSession?.(agent.session)??agent.session.header.agentPreset;this.workflows.claim(this.workflows.identity(agent.session.header,preset),message,turn);},{global:true});
   ctx.on('user-questions/request',(request,next)=>this.waiting(request,next,'awaiting-user'),{global:true,prepend:true});
   ctx.on('approval/request',(request,next)=>this.waiting(request,next,'awaiting-approval'),{global:true,prepend:true});
    ctx.effect(()=>async()=>{this.abort.abort();this.workflows.close();for(const abort of this.memory.running.values())abort.abort();await Promise.allSettled([...this.tasks,this.queue]);
@@ -71,7 +71,7 @@ export default class MemoryDreaming extends PluginConfig {
     return result;
    }],['memory_search','只读检索已发布的长期记忆、日记、周记和历史归档；action=topics 查看主题索引。包含来源标记。',{action:{type:'string',enum:['search','topics']},query:{type:'string'},limit:{type:'integer',minimum:1,maximum:20}},(args,exec,cwd)=>memoryReadAction(args,{topics:()=>this.memory.topicIndex(cwd),search:(query,limit)=>this.searchUnified(cwd,query,limit,exec.signal)})]];
    for(const [name,description,properties,execute]of tools)scope.tools.register({name,description,parameters:{type:'object',properties,additionalProperties:false},output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},execute:async(args,exec)=>{
-    exec.signal.throwIfAborted();if(!this.configFile.value.enabled||!exec.agent)throw new Error('记忆插件已停用');const cwd=exec.agent.session.header.cwd,preset=ctx.get('sessionProjections')?.stateOf(exec.agent.session,'agentPreset');
+    exec.signal.throwIfAborted();if(!this.configFile.value.enabled||!exec.agent)throw new Error('记忆插件已停用');const cwd=exec.agent.session.header.cwd,preset=ctx.get('agentPresets')?.presetForSession?.(exec.agent.session)??exec.agent.session.header?.agentPreset;
     if(!cwd||typeof preset!=='string')throw new Error('当前会话缺少有效工作区或 Agent 预设');
     if((isUntrustedChannel(ctx,exec.agent.session)||channelSessionIds(ctx).has(exec.agent.session.id))&&!ownerChannelAuthorized(ctx,exec.agent.session.id,this.configFile.value))throw new Error('当前渠道会话未通过共享记忆授权检查');
     if(name!=='memory_dream'&&!this.configFile.value.recall)throw new Error('记忆检索已停用');
@@ -163,7 +163,7 @@ export default class MemoryDreaming extends PluginConfig {
  }
  event(session,event){
   if(!session.id.startsWith('session-dsh-memory-')||this.abort.signal.aborted)return;
-  const preset=this.context.get('sessionProjections')?.stateOf(session,'agentPreset')??session.header.agentPreset,identity=this.workflows.identity(session.header,preset);
+  const preset=this.context.get('agentPresets')?.presetForSession?.(session)??session.header.agentPreset,identity=this.workflows.identity(session.header,preset);
   try{this.workflows.event(identity,event);}catch(error){this.workflowError='自动任务事件需要核对。';console.warn('[dsh-memory-dreaming] schedule ledger:',event.type,'seq',event.seq,error.message);const task=this.workflows.recover(this.abort.signal).catch(()=>{});this.tasks.add(task);task.finally(()=>this.tasks.delete(task)).catch(()=>{});}
  }
 }

@@ -47,7 +47,7 @@ export async function ensureMaintenanceSession(ctx,controller,{sessionId,cwd,pre
 export function maintenanceToolDenial(exec,workflows,ctx){
  const agent=exec.agent,session=agent?.session;
  if(!session?.id?.startsWith('session-dsh-memory-')||exec.name==='memory_dream')return;
- const preset=ctx.get?.('sessionProjections')?.stateOf(session,'agentPreset')??session.header?.agentPreset;
+ const preset=ctx.get?.('agentPresets')?.presetForSession?.(session)??session.header?.agentPreset;
  // A damaged maintenance Session cannot use repair/privilege tools either.
  if(!workflows.identity(session.header,preset))return '记忆维护会话身份无法核验；禁止执行其他工具';
  return '自动记忆会话仅允许 memory_dream；禁止执行命令、技能修复或申请额外权限';

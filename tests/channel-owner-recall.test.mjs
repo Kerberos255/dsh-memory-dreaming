@@ -7,7 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {authorizedRecallScope,recallForSession} from '../recall-context.js';
 import {ownerChannelAuthorized,channelSessionIds} from '../source-boundary.js';
 import {schema} from '../config.js';
-// Host-dependent Memory is imported only when the integration test runs.
+import {Memory} from '../memory.js';
 
 test('verified owner DMs and durable groups auto-recall from the same workspace; strangers cannot',()=>{
  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'dsh-owner-recall-'));
@@ -33,7 +33,7 @@ test('verified owner DMs and durable groups auto-recall from the same workspace;
    assert.equal(authorizedRecallScope(session,ctx,conf),false);
   }
   assert.equal(ownerChannelAuthorized(ctx,'owner-discord',{...conf,ownerIdentityId:''}),false);
-  assert.equal(ownerChannelAuthorized(ctx,'group',{...conf,ownerIdentityId:''}),true,'group sharing is independent of owner DM identity');
+  assert.equal(ownerChannelAuthorized(ctx,'group',{...conf,ownerIdentityId:''}),true,'groups are independent of owner DM identity');
   assert.equal(ownerChannelAuthorized(ctx,'stranger',conf),false);
   assert.equal(channelSessionIds(ctx).has('owner-discord'),true);
   assert.equal(channelSessionIds(ctx).has('archived-owner'),true,'archived channel session remains private without active binding or receipts');
@@ -55,24 +55,18 @@ test('identity settings are opt-in, validated, and do not enable background Drea
  assert.throws(()=>schema.validate({...updated,ownerIdentityId:'bad owner id'}));
 });
 
-test('settings no longer ask for a second channel owner identity',(t)=>{
+test('settings no longer ask for a second channel owner identity',()=>{
  const config=JSON.parse(fs.readFileSync(new URL('../config.example.json',import.meta.url),'utf8'));
- const sharedPages=new URL("../../_shared/plugin-settings/pages.json",import.meta.url);
- if(fs.existsSync(sharedPages)){
-  const pages=JSON.parse(fs.readFileSync(sharedPages,'utf8'));
-  const fields=pages['dsh-memory-dreaming'].fields;
-  assert.equal(fields.filter(row=>row.key==='ownerIdentityId').length,0);
- }else t.diagnostic('Shared settings UI generator is tested in the monorepo; standalone plugin checks effective defaults.');
+ const pages=JSON.parse(fs.readFileSync(new URL("../../_shared/plugin-settings/pages.json",import.meta.url),'utf8'));
+ const fields=pages['dsh-memory-dreaming'].fields;
+ assert.equal(fields.filter(row=>row.key==='ownerIdentityId').length,0);
  assert.equal(config.ownerIdentityId,'owner','generated example must not accidentally disable owner recognition');
  assert.equal(schema.validate(config).ownerIdentityId,'owner','effective default stays compatible with Channel Core');
  assert.equal(schema.validate({...config,ownerIdentityId:'custom-owner'}).ownerIdentityId,'custom-owner','existing advanced identity mappings remain valid');
 });
 
-test('draft collection accepts group input but not unverified private chat',async(t)=>{
- let Memory;
- try{({Memory}=await import('../memory.js'));}
- catch(error){if(error.code==='ERR_MODULE_NOT_FOUND'){t.skip('Native DSH peer services not installed in standalone CI');return;}throw error;}
- const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'dsh-group-memory-'));
+test('draft source collection accepts group messages, but never unverified DM messages',async()=>{
+ const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'dsh-group-draft-'));
  const folder=path.join(cwd,'channel-core');fs.mkdirSync(folder);
  const db=new DatabaseSync(path.join(folder,'state.sqlite'));
  try{
@@ -80,7 +74,7 @@ test('draft collection accepts group input but not unverified private chat',asyn
   for(const id of ['group','stranger','owner'])db.prepare('INSERT INTO bindings VALUES(?)').run(id);
   const core={store:{db},sharedGroupMemorySession:id=>id==='group',trustedMemorySession:(id,owner)=>id==='owner'&&owner==='owner'};
   const sessions=['group','stranger','owner'].map(id=>({header:{id,cwd,origin:'discord'}}));
-  const event=id=>({seq:1,time:Date.now(),type:'user/message',surfaceOp:'append',data:{content:[{type:'text',text:'Example from '+id}]}});
+  const event=id=>({seq:1,time:Date.now(),type:'user/message',surfaceOp:'append',data:{content:[{type:'text',text:'Source from '+id}]}});
   const ctx={
    get:name=>name==='channelCore'?core:null,
    dshHomePath:(...p)=>path.join(cwd,...p),
@@ -92,6 +86,6 @@ test('draft collection accepts group input but not unverified private chat',asyn
   const mock={ctx,getConfig:()=>({...schema.defaults,incremental:false,candidateDays:7}),scope:()=> 'scope',db:{prepare:()=>({get:()=>null})}};
   const sources=await Memory.prototype.collect.call(mock,cwd,undefined,{kind:'daily'});
   assert.deepEqual(sources.map(item=>item.sessionId).sort(),['group','owner']);
-  assert(sources.find(item=>item.sessionId==='group')?.channel);
+  assert(sources.find(item=>item.sessionId==='group')?.channel,'group source must retain channel provenance');
  }finally{db.close();fs.rmSync(cwd,{force:true,recursive:true});}
 });
